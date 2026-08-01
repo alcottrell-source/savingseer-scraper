@@ -143,3 +143,57 @@ test('seo build emits brand + guide pages, sitemap, and injects homepage links',
     rmSync(out, { recursive: true, force: true });
   }
 });
+
+// ── National brand signups reach delivery (Aug 2026) ────────────────────────
+// The /brand/ pages are national: a brand may be stocked at NONE of the
+// tracked centres (25 of the 90 are). Pass 4 used to require the brand to be
+// stocked at the row's centre_slug, so every signup from those pages would
+// have been silently discarded — the exact broken-promise failure the SEO
+// opt-in delivery was built to end. These assertions pin the contract across
+// the generator/edge-function boundary, which no runtime test can cross here
+// (the function is Deno TS and can't be imported from Node).
+{
+  const fnSrc = readFileSync(new URL('../supabase/functions/notify-high-tide/index.ts', import.meta.url), 'utf8');
+  const renderSrc = readFileSync(new URL('../seo/render.mjs', import.meta.url), 'utf8');
+
+  test('the /brand/ opt-in writes the national sentinel', () => {
+    assert.match(renderSrc, /const optCentre = 'national'/,
+      'renderBrandHub must write centre_slug=national so pass 4 delivers it');
+  });
+
+  test('pass 4 defines the same sentinel the generator writes', () => {
+    const m = /const NATIONAL_SLUG = "([^"]+)"/.exec(fnSrc);
+    assert.ok(m, 'notify-high-tide must define NATIONAL_SLUG');
+    assert.equal(m[1], 'national', 'sentinel must match the generator exactly');
+  });
+
+  test('pass 4 bypasses the stocked-at-centre gate for national rows', () => {
+    assert.match(fnSrc, /const isNational = row\.centre_slug === NATIONAL_SLUG;/);
+    // The stocked check must be INSIDE a non-national branch, not unconditional.
+    assert.match(fnSrc, /if \(!isNational\) \{[\s\S]{0,400}?stocked[\s\S]{0,200}?continue;[\s\S]{0,20}?\}/,
+      'the centreName/stocked gate must only apply to centre-scoped rows');
+  });
+
+  test('brand email renders treat centre1 as optional', () => {
+    for (const fn of ['renderBrandSaleEmail', 'renderBrandDeepenedEmail']) {
+      const i = fnSrc.indexOf(`export function ${fn}(`);
+      assert.ok(i > 0, `${fn} should exist`);
+      const sig = fnSrc.slice(i, i + 400);
+      assert.match(sig, /centre1\?: string;/, `${fn} must accept a missing centre`);
+    }
+    assert.match(fnSrc, /brands: \{ brandName: string; centre1\?: string;/,
+      'the digest render must accept items with no centre');
+  });
+
+  test('brand emails carry a centre-less fallback for every location phrase', () => {
+    // Each location phrase must have a no-centre branch, else a national
+    // signup renders "On now at undefined" / "See it at undefined".
+    assert.match(fnSrc, /: 'On now\.'/, 'body needs a centre-less "On now."');
+    assert.match(fnSrc, /`See it on Tide &rarr;`/, 'CTA needs a centre-less label');
+    assert.match(fnSrc, /: 'See it on Tide'/, 'plain-text CTA needs one too');
+    // The digest rows too.
+    assert.match(fnSrc, /loc \? `\$\{disc\}On now at \$\{loc\}` : `\$\{disc\}On now`/);
+    // And the single-item footer must not hardcode " at ".
+    assert.match(fnSrc, /sale starts\$\{items\[0\]\.centre1 \? ` at \$\{items\[0\]\.centre1\}` : ''\}/);
+  });
+}

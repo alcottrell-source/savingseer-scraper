@@ -61,6 +61,13 @@ const RESEND_URL = "https://api.resend.com/emails";
 const CREAM      = "#FAF7F2";
 const CREAM_DARK = "#F0EBE3";
 const BARK       = "#2C1810";
+// seo_alert_signups.centre_slug is NOT NULL with no FK, so sentinels live in
+// that column alongside real centre slugs. "blog" = the national peak list (any
+// centre hitting Peak). NATIONAL_SLUG = a brand signup from a /brand/ page,
+// which is national by definition and must NOT be gated on the brand being
+// stocked at some particular centre.
+const NATIONAL_SLUG = "national";
+
 const LEAF       = "#3D6B35";
 const AMBER      = "#C17A2B";
 const STONE      = "#8C8070";
@@ -300,7 +307,10 @@ export function renderHighTideEmail(opts: {
 
 export function renderBrandSaleEmail(opts: {
   brandName: string;
-  centre1: string;
+  // Optional: a national /brand/ signup has no centre context at all (the
+  // brand may be stocked at none of the tracked centres). Sale cycles are
+  // national, so the news is still true — the copy just drops the location.
+  centre1?: string;
   centre2?: string;
   centreId?: string;
   discount?: string;
@@ -310,15 +320,18 @@ export function renderBrandSaleEmail(opts: {
 }): { subject: string; html: string; text: string } {
   const { brandName, centre1, centre2, centreId, discount } = opts;
   const subject = `${brandName} just started a sale`;
-  const locationPhrase = centre2 ? `${centre1} and ${centre2}` : centre1;
-  const previewText = `On now at ${locationPhrase}.${discount ? ` Up to ${discount} off.` : ''}`;
+  const locationPhrase = centre1 ? (centre2 ? `${centre1} and ${centre2}` : centre1) : null;
+  const previewText = `${locationPhrase ? `On now at ${locationPhrase}.` : 'On now.'}${discount ? ` Up to ${discount} off.` : ''}`;
 
-  const bodyParagraph = `${discount ? `Up to ${escapeHtml(discount)} off. ` : ''}On now at ${escapeHtml(centre1)}${centre2 ? ` and ${escapeHtml(centre2)}` : ''}. Worth knowing early in the cycle.`;
+  const onNow = centre1
+    ? `On now at ${escapeHtml(centre1)}${centre2 ? ` and ${escapeHtml(centre2)}` : ''}.`
+    : 'On now.';
+  const bodyParagraph = `${discount ? `Up to ${escapeHtml(discount)} off. ` : ''}${onNow} Worth knowing early in the cycle.`;
 
   // Deep-link straight to the centre's view (personal-by-default for followers),
   // so the tap lands exactly where the shopper expects — not the generic home.
   const ctaHref = centreId ? `${APP_URL}?centre=${encodeURIComponent(centreId)}` : APP_URL;
-  const ctaLabel = `See it at ${escapeHtml(centre1)} &rarr;`;
+  const ctaLabel = centre1 ? `See it at ${escapeHtml(centre1)} &rarr;` : `See it on Tide &rarr;`;
 
   const bodyHtml = `
     <div style="font-family:Georgia,serif;font-size:28px;font-weight:600;color:${LEAF};margin:0 0 16px;line-height:1.25">${escapeHtml(brandName)} just went on sale.</div>
@@ -334,7 +347,7 @@ export function renderBrandSaleEmail(opts: {
     unsubUrl: opts.unsubUrl,
   });
 
-  const text = `${brandName} just went on sale.\n\n${discount ? `Up to ${discount} off. ` : ''}On now at ${locationPhrase}. Worth knowing early in the cycle.\n\nSee it at ${centre1}: ${ctaHref}`
+  const text = `${brandName} just went on sale.\n\n${discount ? `Up to ${discount} off. ` : ''}${locationPhrase ? `On now at ${locationPhrase}.` : 'On now.'} Worth knowing early in the cycle.\n\n${locationPhrase ? `See it at ${centre1}` : 'See it on Tide'}: ${ctaHref}`
     + (opts.unsubUrl ? `\n\nUnsubscribe: ${opts.unsubUrl}` : '');
 
   return { subject, html, text };
@@ -348,7 +361,9 @@ export function renderBrandSaleEmail(opts: {
 // the Peak alert. Trend vocabulary only; no recommendation language.
 export function renderBrandDeepenedEmail(opts: {
   brandName: string;
-  centre1: string;
+  // Optional for the same reason as renderBrandSaleEmail — a national signup
+  // has no centre context.
+  centre1?: string;
   centre2?: string;
   centreId?: string;
   discount?: string;
@@ -356,18 +371,21 @@ export function renderBrandDeepenedEmail(opts: {
 }): { subject: string; html: string; text: string } {
   const { brandName, centre1, centre2, centreId, discount, wasDiscount } = opts;
   const subject = `${brandName} just cut deeper`;
-  const locationPhrase = centre2 ? `${centre1} and ${centre2}` : centre1;
+  const locationPhrase = centre1 ? (centre2 ? `${centre1} and ${centre2}` : centre1) : null;
+  const onNowText = locationPhrase ? `On now at ${locationPhrase}.` : 'On now.';
   const previewText = discount
-    ? `${wasDiscount ? `Was ${wasDiscount}, now` : 'Now'} up to ${discount} off. On now at ${locationPhrase}.`
-    : `The discount just got deeper. On now at ${locationPhrase}.`;
+    ? `${wasDiscount ? `Was ${wasDiscount}, now` : 'Now'} up to ${discount} off. ${onNowText}`
+    : `The discount just got deeper. ${onNowText}`;
 
-  const locationHtml = `${escapeHtml(centre1)}${centre2 ? ` and ${escapeHtml(centre2)}` : ''}`;
+  const onNowHtml = centre1
+    ? `On now at ${escapeHtml(centre1)}${centre2 ? ` and ${escapeHtml(centre2)}` : ''}.`
+    : 'On now.';
   const bodyParagraph = discount
-    ? `${wasDiscount ? `Was <strong style="color:${AMBER}">${escapeHtml(wasDiscount)}</strong>, now` : 'Now'} up to <strong style="color:${AMBER}">${escapeHtml(discount)} off</strong> &mdash; the discount deepened today. On now at ${locationHtml}.`
-    : `The discount deepened today. On now at ${locationHtml}.`;
+    ? `${wasDiscount ? `Was <strong style="color:${AMBER}">${escapeHtml(wasDiscount)}</strong>, now` : 'Now'} up to <strong style="color:${AMBER}">${escapeHtml(discount)} off</strong> &mdash; the discount deepened today. ${onNowHtml}`
+    : `The discount deepened today. ${onNowHtml}`;
 
   const ctaHref = centreId ? `${APP_URL}?centre=${encodeURIComponent(centreId)}` : APP_URL;
-  const ctaLabel = `See it at ${escapeHtml(centre1)} &rarr;`;
+  const ctaLabel = centre1 ? `See it at ${escapeHtml(centre1)} &rarr;` : `See it on Tide &rarr;`;
 
   const bodyHtml = `
     <div style="font-family:Georgia,serif;font-size:28px;font-weight:600;color:${LEAF};margin:0 0 16px;line-height:1.25">${escapeHtml(brandName)} just cut deeper.</div>
@@ -382,9 +400,9 @@ export function renderBrandDeepenedEmail(opts: {
   });
 
   const textBody = discount
-    ? `${wasDiscount ? `Was ${wasDiscount}, now` : 'Now'} up to ${discount} off — the discount deepened today. On now at ${locationPhrase}.`
-    : `The discount deepened today. On now at ${locationPhrase}.`;
-  const text = `${brandName} just cut deeper.\n\n${textBody}\n\nSee it at ${centre1}: ${ctaHref}`;
+    ? `${wasDiscount ? `Was ${wasDiscount}, now` : 'Now'} up to ${discount} off — the discount deepened today. ${onNowText}`
+    : `The discount deepened today. ${onNowText}`;
+  const text = `${brandName} just cut deeper.\n\n${textBody}\n\n${locationPhrase ? `See it at ${centre1}` : 'See it on Tide'}: ${ctaHref}`;
 
   return { subject, html, text };
 }
@@ -394,7 +412,8 @@ export function renderBrandDeepenedEmail(opts: {
 // a mix) we send ONE summary email listing them all, instead of N separate
 // messages. The single-brand paths above still handle the one-item case.
 export function renderBrandSaleDigestEmail(opts: {
-  brands: { brandName: string; centre1: string; centre2?: string; centreId?: string; discount?: string; wasDiscount?: string; kind?: 'started' | 'deepened' }[];
+  // centre1 optional: a national /brand/ signup carries no centre context.
+  brands: { brandName: string; centre1?: string; centre2?: string; centreId?: string; discount?: string; wasDiscount?: string; kind?: 'started' | 'deepened' }[];
   // Pass-4 (SEO signup) overrides — see renderHighTideEmail.
   footerReason?: string;
   unsubUrl?: string;
@@ -430,7 +449,9 @@ export function renderBrandSaleDigestEmail(opts: {
   // Discount strings are `${number}%` by construction, so only centre names
   // need escaping in HTML mode.
   const rowMeta = (b: typeof brands[0], html: boolean): string => {
-    const loc = html
+    // A national signup has no centre — the row then just says "On now"
+    // rather than "On now at undefined".
+    const loc = !b.centre1 ? null : html
       ? (b.centre2 ? `${escapeHtml(b.centre1)} and ${escapeHtml(b.centre2)}` : escapeHtml(b.centre1))
       : (b.centre2 ? `${b.centre1} and ${b.centre2}` : b.centre1);
     const sep = html ? ' &middot; ' : ' · ';
@@ -440,10 +461,10 @@ export function renderBrandSaleDigestEmail(opts: {
       const pct = b.discount
         ? `${dash}${b.wasDiscount ? `was ${b.wasDiscount}, ` : ''}now up to ${b.discount} off`
         : '';
-      return `${cut}${pct}${sep}On at ${loc}`;
+      return loc ? `${cut}${pct}${sep}On at ${loc}` : `${cut}${pct}`;
     }
     const disc = b.discount ? `Up to ${b.discount} off${sep}` : '';
-    return `${disc}On now at ${loc}`;
+    return loc ? `${disc}On now at ${loc}` : `${disc}On now`;
   };
 
   const rows = brands.map((b, i, arr) => `
@@ -989,22 +1010,35 @@ Deno.serve(async (req: Request) => {
         if (row.brand_slug) {
           const hit = startedBySlug.get(row.brand_slug);
           if (!hit) continue;
-          const centreName = centres.get(row.centre_slug);
-          const stocked = (brandsAtCentre.get(row.centre_slug) || []).includes(hit.brand.id);
-          if (!centreName || !stocked) continue;
+          // NATIONAL_SLUG rows come from a /brand/ page, which is national by
+          // definition — the brand may be stocked at none of the tracked
+          // centres (25 of the 90 tracked brands are). Sale cycles are
+          // national, so the news is true regardless of centre; requiring a
+          // stocking centre here would silently discard every one of those
+          // signups, which is exactly the broken-promise failure the SEO
+          // opt-in delivery was built to end.
+          const isNational = row.centre_slug === NATIONAL_SLUG;
+          if (!isNational) {
+            const centreName = centres.get(row.centre_slug);
+            const stocked = (brandsAtCentre.get(row.centre_slug) || []).includes(hit.brand.id);
+            if (!centreName || !stocked) continue;
+          }
           if (brandEmailed.has(key + "|" + row.brand_slug)) { log.push({ type: "seo", to: email, brand: hit.brand.name, skipped: "already emailed via account alert" }); continue; }
           if (notifiedRecently(row)) { log.push({ type: "seo", to: email, brand: hit.brand.name, skipped: "notified recently" }); continue; }
           const plan = planFor(email);
           const existing = plan.brandHits.get(row.brand_slug);
           if (existing) {
             // Same brand signed up at another centre — one sale, one mention.
+            // A national row adds no centre, so an address holding both a
+            // national and a centre signup still gets ONE item, named by the
+            // centre it knows about.
             existing.rows.push(row);
-            if (!existing.centreIds.includes(row.centre_slug)) existing.centreIds.push(row.centre_slug);
+            if (!isNational && !existing.centreIds.includes(row.centre_slug)) existing.centreIds.push(row.centre_slug);
           } else {
             const pct = (hit.sale.active_cycle_id && hit.sale.cycle?.max_discount_pct != null)
               ? hit.sale.cycle!.max_discount_pct
               : (hit.sale.max_discount_pct ?? null);
-            plan.brandHits.set(row.brand_slug, { rows: [row], brandName: hit.brand.name, centreIds: [row.centre_slug], discount: pct ? `${pct}%` : undefined });
+            plan.brandHits.set(row.brand_slug, { rows: [row], brandName: hit.brand.name, centreIds: isNational ? [] : [row.centre_slug], discount: pct ? `${pct}%` : undefined });
           }
         } else {
           const score = row.centre_slug === "blog" ? topPeak : (peakByCentre.get(row.centre_slug) || null);
@@ -1032,7 +1066,9 @@ Deno.serve(async (req: Request) => {
           if (plan.peak) log.push({ type: "seo", to: email, centre: centres.get(plan.peak.score.centre_id), skipped: "consolidated — today's brand email covers this address" });
           const items = brandItems.map(h => ({
             brandName: h.brandName,
-            centre1: centres.get(h.centreIds[0])!,
+            // Undefined for a national-only signup — the renders drop the
+            // location clause rather than printing "at undefined".
+            centre1: h.centreIds[0] ? centres.get(h.centreIds[0]) : undefined,
             centre2: h.centreIds[1] ? centres.get(h.centreIds[1]) : undefined,
             centreId: h.centreIds[0],
             discount: h.discount,
@@ -1043,7 +1079,7 @@ Deno.serve(async (req: Request) => {
           const unsubUrl = `${APP_URL}/api/unsubscribe?token=${sentRows[0].unsub_token}${multiRow ? "&all=1" : ""}`;
           const footerReason = multiRow
             ? `You asked Tide (tidego.co) to email you when these sales start. Unsubscribing removes every sale alert for this address instantly — no account needed.`
-            : `You asked Tide (tidego.co) to email you when a ${items[0].brandName} sale starts at ${items[0].centre1}. Unsubscribing removes this alert instantly — no account needed.`;
+            : `You asked Tide (tidego.co) to email you when a ${items[0].brandName} sale starts${items[0].centre1 ? ` at ${items[0].centre1}` : ''}. Unsubscribing removes this alert instantly — no account needed.`;
           send = items.length === 1
             ? renderBrandSaleEmail({ ...items[0], footerReason, unsubUrl })
             : renderBrandSaleDigestEmail({ brands: items, footerReason, unsubUrl });

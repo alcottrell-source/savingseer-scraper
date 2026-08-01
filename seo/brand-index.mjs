@@ -81,10 +81,11 @@ export function brandHasNationalPage(rec) {
   return !!(rec.onSale || (rec.cyclesRaw && rec.cyclesRaw.length > 0));
 }
 
-// The opt-in's centre_slug must be a REAL centre the brand is stocked at
-// (seo_alert_signups.centre_slug is NOT NULL, and notify-high-tide pass 4
-// drops brand rows whose centre doesn't stock the brand). First tracked
-// centre alphabetically = stable, always stocked.
+// First tracked centre alphabetically — a stable, always-stocked centre for
+// the brand. Used for centre-scoped context; the /brand/ page's own opt-in now
+// writes the 'national' sentinel instead (see renderBrandHub), because that
+// page is national and a brand stocked at no tracked centre has no valid
+// centre slug to offer.
 export function primaryCentreSlug(rec) {
   return rec.centres.length ? rec.centres[0].slug : null;
 }

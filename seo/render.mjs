@@ -537,9 +537,14 @@ export function renderBrandHub(d) {
     ],
   };
 
-  // centre_slug for the opt-in must be a real, stocked centre (NOT NULL column;
-  // pass 4 drops rows whose centre doesn't stock the brand).
-  const optCentre = brand.centres.length ? brand.centres[0].slug : 'blog';
+  // This page is national, so its opt-in is too: NATIONAL_SLUG tells
+  // notify-high-tide pass 4 to deliver on the brand's sale wherever it starts,
+  // instead of gating on the brand being stocked at one particular centre.
+  // (seo_alert_signups.centre_slug is NOT NULL with no FK, so a sentinel is
+  // fine — 'blog' already works the same way for the national peak list.)
+  // Without this, every signup from a brand stocked at no tracked centre — 25
+  // of the 90 — would be silently discarded and never emailed.
+  const optCentre = 'national';
 
   return HEAD(title, desc, canonical, `${origin}/og-default.png`) + configScript(supabase) + `
 <div class="crumbs"><a href="${origin}/">Tide</a> › ${escapeHtml(brand.name)}</div>

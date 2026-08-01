@@ -7,6 +7,7 @@
 
 import { nextSaleWindowSentence, nextSaleWindowSentenceNational } from './next-sale-window.mjs';
 import { peakPhrase } from './guides.mjs';
+import { brandCadence, cadenceSentence, cadenceFaqAnswer } from './brand-cadence.mjs';
 
 export function escapeHtml(s) {
   return String(s ?? '')
@@ -469,7 +470,14 @@ export function renderBrandHub(d) {
     : '';
   const desc = `Is ${brand.name} on sale right now? Live admin-verified UK status, every ${brand.name} sale on record, and the next likely sale window.${histBit}`.slice(0, 320);
   const canonical = `${origin}/brand/${brand.slug}`;
-  const winSentence = nextSaleWindowSentenceNational(today);
+  // The page's own question is "when does {brand} go on sale?". Answer it from
+  // THIS brand's record where the record supports it; the UK-calendar line is
+  // the fallback only. Previously every brand page carried the same calendar
+  // sentence, which answered the head query with boilerplate and made ~90
+  // pages near-duplicates of each other.
+  const cadence = brandCadence(episodes, today);
+  const cadenceLine = cadenceSentence(brand.name, cadence);
+  const winSentence = cadenceLine || nextSaleWindowSentenceNational(today);
 
   const pct = brand.cycle && brand.cycle.maxDiscountPct ? `, up to ${brand.cycle.maxDiscountPct}% off` : '';
   const ans = brand.onSale
@@ -501,7 +509,11 @@ export function renderBrandHub(d) {
         ? `Yes — ${brand.name} has a sale confirmed today${brand.cycle && brand.cycle.maxDiscountPct ? `, up to ${brand.cycle.maxDiscountPct}% off` : ''}. ${brand.name} sales are national, so you'll find it at any centre that stocks them.`
         : `Not right now — there's no verified ${brand.name} sale today. Set an alert on this page and we'll email you when one starts.` },
     { q: `When is the next ${brand.name} sale?`,
-      a: winSentence || `Sales tend to follow the UK retail calendar — Boxing Day, summer, and Black Friday are the biggest windows.` },
+      // Descriptive only — the record plus the calendar context, never a
+      // predicted date (PRD §4.4).
+      a: cadenceLine
+        ? `${cadenceLine} ${nextSaleWindowSentenceNational(today) || ''}`.trim()
+        : (winSentence || `Sales tend to follow the UK retail calendar — Boxing Day, summer, and Black Friday are the biggest windows.`) },
     { q: `Where can I shop the ${brand.name} sale?`,
       a: linkedCentres.length
         ? `Tide tracks ${brand.name} at ${brand.centres.length} UK shopping centres, including ${brand.centres.slice(0, 3).map(c => c.name).join(', ')}.`
@@ -510,7 +522,7 @@ export function renderBrandHub(d) {
   if (stats.onRecord) {
     faq.splice(1, 0, {
       q: `How often does ${brand.name} go on sale?`,
-      a: `Tide has tracked ${stats.onRecord} ${brand.name} sale${stats.onRecord === 1 ? '' : 's'} since ${fmtMonth(stats.oldestStart)}${stats.avgLength != null ? `, typically lasting about ${stats.avgLength} days` : ''}${stats.deepest != null ? `, with discounts up to ${stats.deepest}% off` : ''}.`,
+      a: cadenceFaqAnswer(brand.name, cadence, stats, fmtMonth),
     });
   }
   const faqLd = {

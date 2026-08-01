@@ -19,6 +19,7 @@ import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { renderBrandPage, renderBrandHub, renderCentreHub, renderGuidePage, renderGuideCalendar, renderBlogIndex, renderBlogPost, slugify, isOnSale } from './render.mjs';
 import { buildBrandIndex, brandHasNationalPage } from './brand-index.mjs';
+import { MIN_TRACKED_BRANDS, centreQualifies, centreSkipReason, extractAppCatalogue, compareCatalogue } from './catalogue-check.mjs';
 import { GUIDES, guideOccurrences, calendarRows } from './guides.mjs';
 import { buildWeeklyPosts } from './weekly-post.mjs';
 import { loadPosts } from './blog.mjs';
@@ -192,6 +193,38 @@ async function validateRedirects(currentSlugs) {
   if (checked) console.log(`[seo] redirect check: ${checked} centre redirect(s) validated against ${currentSlugs.size} active centres.`);
 }
 
+// ── Centre catalogue drift ───────────────────────────────────────────────────
+// The app's centre catalogue is hardcoded in index.html (CENTRE_NAMES + the
+// PRESENCE matrix); the DB's is `centres.active` + `centre_brands.present`.
+// Nothing enforced agreement and they drifted hard (Aug 2026: 48 active DB
+// centres to the app's 24; Highcross 41 tracked in the DB vs 14 in the app).
+// A /centre/ page for a centre the app can't render is a dead end for the
+// search visitor it was built to catch, so make the gap loud in the build log.
+// Diagnostics only — warn, never throw (same posture as validateRedirects).
+async function validateCentreCatalogue(dbCentres) {
+  let html;
+  try {
+    html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  } catch (e) {
+    console.error(`[seo] catalogue check skipped — could not read index.html (${e.message}).`);
+    return;
+  }
+  const app = extractAppCatalogue(html);
+  if (!app) {
+    console.error('[seo] catalogue check skipped — could not parse CENTRE_NAMES/PRESENCE from index.html.');
+    return;
+  }
+  const { unrenderable, countDrift, matchedCount } = compareCatalogue(dbCentres, app);
+
+  for (const c of unrenderable) {
+    console.error(`[seo] WARNING: active centre "${c.name}" (${c.slug}, ${c.tracked} tracked brand(s)) has NO match in index.html's CENTRE_NAMES — its pages link into an app that cannot display it. Deactivate it in the DB or add it to the app.`);
+  }
+  for (const d of countDrift) {
+    console.error(`[seo] WARNING: "${d.name}" tracked-brand count drift — app PRESENCE says ${d.appCount}, DB centre_brands says ${d.dbCount}. The hub page and the app's brand grid will disagree.`);
+  }
+  console.log(`[seo] catalogue check: ${matchedCount}/${dbCentres.length} active centre(s) resolve to the app's ${app.names.length}-centre catalogue; ${unrenderable.length} unrenderable, ${countDrift.length} with count drift.`);
+}
+
 // ── Main ────────────────────────────────────────────────────────────────────
 async function main() {
   const fixtures = arg('--fixtures');
@@ -274,17 +307,30 @@ async function main() {
   // can link up to their /brand/ parent. Built from gate-passing centres only,
   // so every centre link on a /brand/ page points at an emitted child page.
   for (const s of shapedAll) {
-    if (s.hasScore && s.brands.length) generatedShaped.push(s);
+    if (centreQualifies(s)) generatedShaped.push(s);
   }
+  // Catalogue drift (live builds only — a single-centre fixture set would
+  // false-positive every other centre as "missing"). Runs before the emit loop
+  // so the warnings sit above the per-centre page lines in the build log.
+  if (!fixtures) {
+    await validateCentreCatalogue(shapedAll.map(s => ({
+      slug: s.centre.slug, name: s.centre.name, tracked: (s.brands || []).length,
+    })));
+  }
+
   const brandIndex = buildBrandIndex(generatedShaped);
   const nationalBrands = brandIndex.filter(brandHasNationalPage);
   const hubSlugByBrandId = new Map(nationalBrands.map(b => [b.id, b.slug]));
 
-  for (const { centre, brands, hasScore } of shapedAll) {
-    // NO DATA, NO PAGE: a centre with no current Tide Score, or no tracked
-    // brands, can't answer the question — skip it rather than ship thin pages.
-    if (!hasScore || !brands.length) {
-      console.error(`[seo] ${centre.slug}: skipping (no data, no page — ${!hasScore ? 'no Tide Score' : 'no tracked brands'}).`);
+  for (const shaped of shapedAll) {
+    const { centre, brands } = shaped;
+    // NO DATA, NO PAGE: a centre needs a current Tide Score and a real roster.
+    // The MIN_TRACKED_BRANDS floor is the part that matters in practice — the
+    // scorer happily emits centres with 1, 3 or 7 tracked shops, where the
+    // Tide Score is noise (one shop flipping moves a 10-brand centre 10 points)
+    // and the page presents that as a centre-wide signal.
+    if (!centreQualifies(shaped)) {
+      console.error(`[seo] ${centre.slug}: skipping (no data, no page — ${centreSkipReason(shaped)}).`);
       skipped++;
       continue;
     }

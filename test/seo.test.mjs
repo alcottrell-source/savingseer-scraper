@@ -103,6 +103,70 @@ test('buildBrandIndex aggregates a brand across centres with a stable national s
   assert.equal(brandHasNationalPage(idx.find(b => b.id === 'B099')), false);
 });
 
+test('buildBrandIndex gives centre-less brands a national record', () => {
+  // 25 of the 90 tracked brands are stocked at none of the tracked centres
+  // (Barbour, Patagonia, UGG…). Sourced through centres they appeared nowhere,
+  // despite being admin-verified weekly and having real national sale cycles.
+  const stocked = { id: 'B001', name: 'Next', slug: 'next', cluster: null, saleUrl: null,
+    sale: { active_cycle_id: 'c1' }, cycle: { startDate: '2026-06-20', maxDiscountPct: 50 },
+    cyclesRaw: [{ brand_id: 'B001', start_date: '2026-06-20', end_date: null, max_discount_pct: 50 }],
+    onSale: true, hasPage: true };
+  const orphan = { id: 'B050', name: 'Barbour', slug: 'barbour', cluster: null, saleUrl: null,
+    sale: null, cycle: null,
+    cyclesRaw: [{ brand_id: 'B050', start_date: '2026-01-04', end_date: '2026-01-24', max_discount_pct: 40 }],
+    onSale: false, hasPage: true };
+
+  const idx = buildBrandIndex(
+    [{ centre: { slug: 'bluewater', name: 'Bluewater' }, brands: [stocked] }],
+    [stocked, orphan],
+  );
+  const b = idx.find(x => x.id === 'B050');
+  assert.ok(b, 'centre-less brand must appear in the index');
+  assert.equal(b.slug, 'barbour');
+  assert.deepEqual(b.centres, [], 'it is stocked nowhere tracked');
+  assert.equal(brandHasNationalPage(b), true, 'it has cycle history, so it earns a page');
+  // The stocked brand still picks up its centre association.
+  assert.equal(idx.find(x => x.id === 'B001').centres.length, 1);
+});
+
+test('buildBrandIndex slugs do not shift when the brand set changes', () => {
+  // Slug assignment used to follow Map insertion order, i.e. centre iteration
+  // order — so adding a brand could renumber an unrelated brand's dedupe suffix
+  // and 404 an already-indexed /brand/ URL.
+  const mk = (id, name) => ({ id, name, slug: name.toLowerCase(), cluster: null, saleUrl: null,
+    sale: null, cycle: null, cyclesRaw: [{ brand_id: id, start_date: '2026-01-01', end_date: '2026-01-10', max_discount_pct: 30 }],
+    onSale: false, hasPage: true });
+
+  const before = buildBrandIndex([], [mk('B001', 'Next'), mk('B090', 'Zara')]);
+  const after = buildBrandIndex([], [mk('B001', 'Next'), mk('B045', 'Barbour'), mk('B090', 'Zara')]);
+  for (const id of ['B001', 'B090']) {
+    assert.equal(after.find(b => b.id === id).slug, before.find(b => b.id === id).slug,
+      `slug for ${id} must survive adding a brand`);
+  }
+});
+
+test('buildBrandIndex without a national list keeps the centre-derived behaviour', () => {
+  // Fixture builds pass no national set; brands must still come through.
+  const b = { id: 'B001', name: 'Next', slug: 'next', cluster: null, saleUrl: null,
+    sale: null, cycle: null, cyclesRaw: [], onSale: true, hasPage: true };
+  const idx = buildBrandIndex([{ centre: { slug: 'westquay-southampton', name: 'Westquay' }, brands: [b] }]);
+  assert.equal(idx.length, 1);
+  assert.equal(idx[0].slug, 'next');
+  assert.equal(idx[0].centres.length, 1);
+});
+
+test('renderBrandHub covers a brand stocked at no tracked centre', () => {
+  const brand = { id: 'B050', name: 'Barbour', slug: 'barbour', cluster: null, saleUrl: null,
+    sale: null, cycle: null, onSale: false, centres: [],
+    cyclesRaw: [{ brand_id: 'B050', start_date: '2026-01-04', end_date: '2026-01-24', max_discount_pct: 40 }] };
+  const html = renderBrandHub({ brand, supabase: { url: 'u', anonKey: 'k' }, origin: 'https://tidego.co', today: new Date(Date.UTC(2026, 7, 1)) });
+  assert.match(html, /When does Barbour go on sale\?/);
+  // Must state the national framing rather than silently dropping the section.
+  assert.match(html, /doesn't track a Barbour store/);
+  // And must not render an empty centre list.
+  assert.doesNotMatch(html, /<ul class="links"><\/ul>/);
+});
+
 test('renderBrandHub answers the brand-only head query with FAQ LD and centre links', () => {
   const idx = buildBrandIndex([{
     centre: { slug: 'westquay-southampton', name: 'Westquay' },

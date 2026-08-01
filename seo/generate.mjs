@@ -104,6 +104,26 @@ async function loadCentreData(sb, centreRow) {
   };
 }
 
+// Every tracked brand, with no centre join — the source for the national
+// /brand/ pages. Sale state and sale cycles are brand-level (national) in the
+// DB, so a brand needs no shop in a tracked centre to have a complete answer
+// to "when does {brand} go on sale?". Sourcing brand pages through centres
+// silently excluded the 25 tracked brands that are present at none of them.
+async function loadAllBrandsNational(sb) {
+  const { data: brandRows, error } = await sb.from('brands').select('id,name,cluster,sale_url').order('id');
+  if (error) throw new Error(error.message);
+  const brandIds = (brandRows || []).map(b => b.id);
+  if (!brandIds.length) return { brands: [], sales: [], cycles: [] };
+
+  const { data: saleRows } = await sb.from('brand_sale_events')
+    .select('brand_id,last_verified_status,last_verified_date,active_cycle_id').in('brand_id', brandIds);
+  const { data: cycleRows } = await sb.from('brand_sale_cycles')
+    .select('brand_id,start_date,end_date,max_discount_pct,sale_type').in('brand_id', brandIds)
+    .order('start_date', { ascending: false });
+
+  return { brands: brandRows || [], sales: saleRows || [], cycles: cycleRows || [] };
+}
+
 async function loadAllFromSupabase() {
   const { createClient } = await import('@supabase/supabase-js');
   // Read-only via the public anon key (RLS-protected). No private key needed.
@@ -116,20 +136,22 @@ async function loadAllFromSupabase() {
 
   // Sequential to stay gentle on the anon endpoint; dozens of centres at build
   // time is still fast.
-  const out = [];
-  for (const c of centres) out.push(await loadCentreData(sb, c));
-  return out;
+  const list = [];
+  for (const c of centres) list.push(await loadCentreData(sb, c));
+  return { list, national: await loadAllBrandsNational(sb) };
 }
 
 // ── Shaping ─────────────────────────────────────────────────────────────────
-function shape(raw, today) {
-  const saleByBrand = Object.fromEntries((raw.sales || []).map(s => [s.brand_id, s]));
+// Shared by the per-centre path and the national path so a brand's sale state,
+// live cycle and hasPage rule are derived identically wherever it's rendered.
+function shapeBrandList(brandRows, saleRows, cycleRows) {
+  const saleByBrand = Object.fromEntries((saleRows || []).map(s => [s.brand_id, s]));
   // All cycles per brand (newest-first); the open one (no end_date) is the live sale.
   const cyclesByBrand = {};
-  for (const c of (raw.cycles || [])) (cyclesByBrand[c.brand_id] ||= []).push(c);
+  for (const c of (cycleRows || [])) (cyclesByBrand[c.brand_id] ||= []).push(c);
 
   const usedSlugs = new Set();
-  const brands = (raw.brands || []).map(b => {
+  return (brandRows || []).map(b => {
     let slug = slugify(b.name), n = 2;
     while (usedSlugs.has(slug)) slug = `${slugify(b.name)}-${n++}`;
     usedSlugs.add(slug);
@@ -150,6 +172,10 @@ function shape(raw, today) {
       hasPage: onSale || cyclesRaw.length > 0,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function shape(raw, today) {
+  const brands = shapeBrandList(raw.brands, raw.sales, raw.cycles);
 
   const s = raw.score || {};
   const centre = {
@@ -237,9 +263,13 @@ async function main() {
   // and 404s every already-indexed /centre/ page at once. Fail the build instead
   // so Vercel keeps the last good deploy serving. SEO_ALLOW_EMPTY=1 restores the
   // old "warn and ship anyway" behaviour.
-  let rawList;
+  let rawList, rawNational = null;
   try {
-    rawList = fixtures ? [await loadFromFixtures(fixtures)] : await loadAllFromSupabase();
+    if (fixtures) {
+      rawList = [await loadFromFixtures(fixtures)];
+    } else {
+      ({ list: rawList, national: rawNational } = await loadAllFromSupabase());
+    }
   } catch (e) {
     console.error(`[seo] ERROR: could not load data (${e.message}).`);
     console.error('[seo] Check SUPABASE_URL / SUPABASE_ANON_KEY are available to the BUILD step in Vercel.');
@@ -318,8 +348,18 @@ async function main() {
     })));
   }
 
-  const brandIndex = buildBrandIndex(generatedShaped);
+  // National brand records come from the centre-independent read, so a brand
+  // stocked at none of the tracked centres still gets its /brand/ page. Falls
+  // back to centre-derived brands only (fixture builds pass no national set).
+  const shapedNational = rawNational
+    ? shapeBrandList(rawNational.brands, rawNational.sales, rawNational.cycles)
+    : null;
+  const brandIndex = buildBrandIndex(generatedShaped, shapedNational);
   const nationalBrands = brandIndex.filter(brandHasNationalPage);
+  if (shapedNational) {
+    const centreless = nationalBrands.filter(b => !b.centres.length).length;
+    console.log(`[seo] brand index: ${brandIndex.length} tracked brand(s), ${nationalBrands.length} with a page, ${centreless} of those stocked at no tracked centre.`);
+  }
   const hubSlugByBrandId = new Map(nationalBrands.map(b => [b.id, b.slug]));
 
   for (const shaped of shapedAll) {

@@ -484,10 +484,16 @@ export function renderBrandHub(d) {
   const linkedCentres = brand.centres.filter(c => c.hasChildPage);
   const centreLinks = linkedCentres
     .map(c => `<li><a href="${origin}/centre/${c.slug}/${c.childSlug}">${escapeHtml(c.name)}${brand.onSale ? ' • on sale' : ''}</a></li>`).join('');
+  // A brand stocked at none of the tracked centres still gets a full page —
+  // sale cycles are national. Say so plainly rather than dropping the section
+  // and leaving the page looking truncated. (25 of the 90 tracked brands are
+  // in this position; several are online-only or concession-only in the UK.)
   const centresSection = linkedCentres.length ? `
 <h2>${escapeHtml(brand.name)} ${brand.onSale ? 'sale near you' : 'at your centre'}</h2>
 <p class="muted">Tide tracks ${escapeHtml(brand.name)} at ${brand.centres.length} UK shopping centre${brand.centres.length === 1 ? '' : 's'}. See the live status where you shop:</p>
-<ul class="links">${centreLinks}</ul>` : '';
+<ul class="links">${centreLinks}</ul>` : `
+<h2>Where to shop the ${escapeHtml(brand.name)} sale</h2>
+<p class="muted">Tide doesn't track a ${escapeHtml(brand.name)} store at any of the shopping centres it covers, so this page follows ${escapeHtml(brand.name)}'s national sale activity — ${escapeHtml(brand.name)} sales apply online and in their own stores.</p>`;
 
   const faq = [
     { q: `Is ${brand.name} on sale right now?`,

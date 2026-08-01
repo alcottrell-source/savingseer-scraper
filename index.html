@@ -3916,6 +3916,99 @@ function formatTodayHours(centreIdx) {
 // centre_seer_scores.narrative (written by summarise.js). When that's
 // missing — first run on a new centre, summariser skipped, API key absent
 // — we fall back to a template narrative built from the same real data.
+// SYNC(lib/narrative-template.js) — inlined copy of the free, deterministic
+// Centre Intelligence generator. index.html is unbundled and can't import from
+// lib/, so this IIFE mirrors the module exactly; test/narrative-template.test.mjs
+// asserts the SKELETONS + EMPTY_NARRATIVES here match the module. Same hard copy
+// rules as the AI path (CLAUDE.md): NO NUMBERS, NO RECOMMENDATION LANGUAGE.
+const buildTemplateNarrative = (function () {
+  const FRESH_DAYS = 7;
+  const STALE_DAYS = 21;
+  const MAX_NAMES = 3;
+  const VERDICT_BUCKET = {
+    Peak: 'peak', 'Go now': 'peak',
+    Rising: 'rising', 'Worth watching': 'rising',
+    Quiet: 'quiet', Turning: 'quiet', 'Starting to build': 'quiet', 'Nothing on': 'quiet',
+    Easing: 'easing', 'Last chance': 'easing', 'Last chance — tide going out': 'easing',
+    Over: 'over', "It's over": 'over',
+  };
+  const SKELETONS = {
+    rising: [
+      '{fresh} joined the sales this week, with stock still fresh.',
+      'New in at {centre} this week: {fresh}.',
+      '{fresh} opened up this week as the tide comes in.',
+      'The newest arrivals at {centre}: {fresh}.',
+    ],
+    peak: [
+      'Sales are open across the centre, {fresh} among the newest in.',
+      '{fresh} just landed, with rails full right across {centre}.',
+      'The centre is busy with sales — {fresh} among the freshest.',
+      'Plenty on at {centre}, {fresh} among the latest to open.',
+    ],
+    easing: [
+      '{stale} — on sale for weeks now, with fresher picks thinning out.',
+      'Sales are winding down; {stale} looking picked-over.',
+      'The tide is going out at {centre}; {stale} on sale a while now.',
+      '{stale} the long-runners left as newer sales tail off.',
+    ],
+    quiet: [
+      'Things are quiet at {centre}, {fresh} among the few sales on.',
+      'A slow spell at {centre}, with {fresh} still discounting.',
+      'Little on at the moment, {fresh} among the names on sale.',
+    ],
+    over: [
+      'The cycle has wound down — only a couple of long-running sales remain.',
+      'Sales at {centre} have largely ended; a few long-runners hang on.',
+      'The tide is out — what is left has been discounting for a while.',
+    ],
+  };
+  const EMPTY_NARRATIVES = [
+    'No brands on sale here today — the score updates every morning.',
+    'Nothing on sale at {centre} right now. Check back — it refreshes each morning.',
+  ];
+  function hashSeed(seed) {
+    let h = 5381;
+    const s = String(seed || '');
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return Math.abs(h);
+  }
+  function joinBrandNames(names) {
+    const list = (names || []).filter(Boolean).slice(0, MAX_NAMES);
+    if (list.length === 0) return '';
+    if (list.length === 1) return list[0];
+    if (list.length === 2) return list[0] + ' and ' + list[1];
+    return list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+  }
+  function fill(skeleton, ctx) {
+    return skeleton
+      .replace(/\{fresh\}/g, ctx.fresh)
+      .replace(/\{stale\}/g, ctx.stale)
+      .replace(/\{centre\}/g, ctx.centre)
+      .replace(/ at :/g, ':')
+      .replace(/ at \./g, '.')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return function (opts) {
+    opts = opts || {};
+    const brands = (opts.onSale || []).filter(b => b && b.name);
+    const centre = opts.centreName || 'this centre';
+    const h = hashSeed(opts.seed != null ? opts.seed : centre);
+    if (brands.length === 0) {
+      return fill(EMPTY_NARRATIVES[h % EMPTY_NARRATIVES.length], { fresh: '', stale: '', centre });
+    }
+    const byFreshest = brands.slice().sort((a, b) => (a.days || 0) - (b.days || 0));
+    const byOldest = brands.slice().sort((a, b) => (b.days || 0) - (a.days || 0));
+    const freshNames = byFreshest.filter(b => (b.days || 0) <= FRESH_DAYS).map(b => b.name);
+    const staleNames = byOldest.filter(b => (b.days || 0) >= STALE_DAYS).map(b => b.name);
+    const fresh = joinBrandNames(freshNames.length ? freshNames : byFreshest.map(b => b.name));
+    const stale = joinBrandNames(staleNames.length ? staleNames : byOldest.map(b => b.name));
+    const options = SKELETONS[VERDICT_BUCKET[opts.verdict] || 'quiet'] || SKELETONS.quiet;
+    return fill(options[h % options.length], { fresh, stale, centre });
+  };
+})();
+// END SYNC(lib/narrative-template.js)
+
 function renderCentreNarrativeCard(centreIdx, onSale, history) {
   // The panel shows the newest sales at this centre — brands whose sale
   // started OR whose discount % last changed in the last FRESH_WINDOW_DAYS
@@ -4064,16 +4157,29 @@ function renderCentreNarrativeCard(centreIdx, onSale, history) {
   let narrative;
   if (aiUsable) {
     narrative = escapeHtml(aiNarrative);
-  } else if (onSaleCount === 0) {
-    narrative = 'No brands on sale at this centre today. Check back — the score updates every morning.';
-  } else if (fresh) {
-    narrative = 'Stocks are fullest in the opening days of a sale — '
-      + '<strong>' + escapeHtml(fresh.name)
-      + (fresh.days <= 1 ? ' started today' : ' started recently') + '</strong>.';
   } else {
-    // onSaleCount > 0 from the server but local `onSale` is empty —
-    // every brand at the centre has decayed past the freshness window.
-    narrative = 'No fresh arrivals today — every brand on sale has been running for a while.';
+    // Free, deterministic template narrative (buildTemplateNarrative, inlined
+    // above from lib/narrative-template.js). Names up to three brands, varies
+    // the wording per centre and per day via the seed, and reads the picked-
+    // over end when the tide is easing — replacing the old three fixed
+    // sentences. Subsumes all of them: the 0-on-sale, fresh, and all-old cases.
+    // The seed (centre + score date) makes it stable within a day and different
+    // between centres. Server verdict drives the tone; falls back to local
+    // `onSale` (already sorted by freshness upstream) for the brand list. The
+    // AI branch above still wins whenever a real narrative is present, so
+    // switching the API key on later needs no change here.
+    // Server verdict is the normal source (written daily); when a brand-new
+    // centre has no scored row yet, an absent verdict falls to the generator's
+    // neutral "quiet" bucket, which still names what's on sale.
+    const sVerdict = (sScore && sScore.verdict) || '';
+    const sDate = (sScore && sScore.score_date) || '';
+    const centreLabel = (typeof CENTRE_NAMES !== 'undefined' && CENTRE_NAMES[centreIdx]) || 'this centre';
+    narrative = escapeHtml(buildTemplateNarrative({
+      onSale,
+      verdict: sVerdict,
+      centreName: centreLabel,
+      seed: centreLabel + '|' + sDate,
+    }));
   }
 
   const hours = formatTodayHours(centreIdx);

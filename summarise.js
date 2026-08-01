@@ -20,6 +20,7 @@
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import { brands } from './brands.js';
+import { buildTemplateNarrative } from './lib/narrative-template.js';
 
 const SUPABASE_URL    = process.env.SUPABASE_URL;
 const SUPABASE_KEY    = process.env.SUPABASE_SERVICE_KEY;
@@ -31,16 +32,21 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
   console.error('Missing SUPABASE_URL or SUPABASE_SERVICE_KEY env vars');
   process.exit(1);
 }
-if (!ANTHROPIC_API_KEY) {
-  // Soft-fail: scoring already wrote the row; the front-end falls back to
-  // its template narrative. Don't break the daily workflow over a missing
-  // API key.
-  console.warn('ANTHROPIC_API_KEY not set — skipping narrative generation');
-  process.exit(0);
+// When no API key is present, don't skip — fall back to the FREE deterministic
+// template generator (lib/narrative-template.js), writing the same varied,
+// multi-brand, per-centre copy the front-end would render live. This keeps the
+// narrative column populated (varied text, not null) with zero API cost and no
+// quota to be withdrawn. The paid Claude Haiku path is used only when the key
+// IS set. Either way the daily job does useful work instead of exiting.
+const TEMPLATE_ONLY = !ANTHROPIC_API_KEY;
+if (TEMPLATE_ONLY) {
+  console.log('ANTHROPIC_API_KEY not set — writing free template narratives (no API cost).');
 }
 
 const supabase  = createClient(SUPABASE_URL, SUPABASE_KEY);
-const anthropic = new Anthropic(); // reads ANTHROPIC_API_KEY from the env
+// Only construct the client when we actually have a key; a keyless client
+// would only throw on first use, and we never call it in template-only mode.
+const anthropic = TEMPLATE_ONLY ? null : new Anthropic(); // reads ANTHROPIC_API_KEY from the env
 
 const MODEL          = 'claude-haiku-4-5';
 const MAX_OUTPUT_LEN = 220; // chars, hard cap on what we'll store
@@ -266,20 +272,31 @@ async function main() {
     const history = (historyByCentre.get(centre.id) || []).slice(-14);
 
     try {
-      const narrative = await generateNarrativeResilient({
-        name: centre.name,
-        score: score.tide_score,
-        verdict: score.verdict,
-        trajectory: score.trajectory,
-        stage,
-        onSale,
-        history,
-      });
+      // Free template (no API) or paid Claude Haiku, decided once at startup.
+      // The template path reuses the same generator the front-end inlines, so
+      // the stored copy matches what an app-only render would produce. Its
+      // `days` field is this file's `daysRunning`.
+      const narrative = TEMPLATE_ONLY
+        ? buildTemplateNarrative({
+            onSale: onSale.map(b => ({ name: b.name, days: b.daysRunning })),
+            verdict: score.verdict,
+            centreName: centre.name,
+            seed: centre.name + '|' + TODAY,
+          })
+        : await generateNarrativeResilient({
+            name: centre.name,
+            score: score.tide_score,
+            verdict: score.verdict,
+            trajectory: score.trajectory,
+            stage,
+            onSale,
+            history,
+          });
 
       if (!narrative) {
         console.log(`  · ${centre.name}: empty narrative, skipping`);
         skipped++;
-        await sleep(MIN_GAP_MS);
+        if (!TEMPLATE_ONLY) await sleep(MIN_GAP_MS);
         continue;
       }
 
@@ -292,7 +309,7 @@ async function main() {
       if (writeError) {
         console.error(`  ✗ ${centre.name}: write failed:`, writeError.message);
         failed++;
-        await sleep(MIN_GAP_MS);
+        if (!TEMPLATE_ONLY) await sleep(MIN_GAP_MS);
         continue;
       }
 
@@ -310,18 +327,18 @@ async function main() {
       failed++;
     }
 
-    await sleep(MIN_GAP_MS);
+    if (!TEMPLATE_ONLY) await sleep(MIN_GAP_MS);
   }
 
-  console.log(`\nNarratives: ${written} written, ${skipped} skipped, ${failed} failed${authFailed ? ' (auth failed — run stopped early)' : ''}`);
+  console.log(`\nNarratives: ${written} written, ${skipped} skipped, ${failed} failed${TEMPLATE_ONLY ? ' (free template mode)' : ''}${authFailed ? ' (auth failed — run stopped early)' : ''}`);
 
-  // Surface a total wipe-out loudly. A run that writes ZERO narratives means
-  // every centre is serving fallback template copy — an auth failure, a bad
-  // model id, or the very first call dying. The `::warning::` annotation makes
-  // it visible in the Actions run summary so a silent, self-perpetuating outage
-  // can't hide behind a green tick again (as the withdrawn Gemini free tier did
-  // for days before this migration).
-  if (written === 0) {
+  // Surface a total wipe-out loudly. Zero written from the PAID path means an
+  // outage (auth failure, bad model id, first call dying) and every centre is
+  // serving fallback copy — the `::warning::` keeps that from hiding behind a
+  // green tick, as the withdrawn Gemini free tier did for days. In template
+  // mode zero-written is NOT an outage (it just means no centre had a score
+  // row today), so don't cry wolf — templates are the intended output there.
+  if (written === 0 && !TEMPLATE_ONLY) {
     const why = authFailed
       ? "Anthropic auth failed — check the ANTHROPIC_API_KEY repo secret"
       : "the summariser wrote no narratives this run — check the API key, model id, and rate limits";

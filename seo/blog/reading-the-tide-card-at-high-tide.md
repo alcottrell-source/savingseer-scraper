@@ -5,7 +5,7 @@ date: 2026-06-22
 slug: reading-the-tide-card-at-high-tide
 tags: [how it works, Westfield London]
 hero: /blog-img/westfield-high-tide.png
-relatedCentres: [westfield-london]
+relatedCentres: [westfield-london-shepherds]
 ---
 
 Right now, as I write this, Westfield London is at high tide.

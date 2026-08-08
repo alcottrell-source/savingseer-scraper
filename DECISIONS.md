@@ -238,6 +238,41 @@ of each section.
   volatile centres), zero real slow-drip episodes (episode-max guard
   deliberately not built — see ADR-002 §6 E13).
 
+- **D20 (2026-08-08, owner — "why are these not being indexed"):** **Centre
+  slugs were never renamed; the "retired-slug" redirects were wrong and are
+  removed.** Commit `92de9ba` (2026-07-22) added four `vercel.json` 301s —
+  `westfield-london-shepherds` → `westfield-london`, `bluewater-kent` →
+  `bluewater` — on the stated premise that "the July audit renamed some centre
+  ids". **That premise is false.** `supabase/migrations/20260709_centre_audit.sql`
+  renames nothing (it only sets `active = false` on six centres and rebuilds
+  `centre_brands`), and there is no rename migration anywhere in
+  `supabase/migrations/`. Ground truth from the 2026-07-17 `analyze-tide-cycles`
+  run on `main` (which logs `name (id)` per centre): `westfield-london-shepherds`
+  is a LIVE id and `westfield-london` does not exist. Every live slug is
+  `<name>-<place>` — `lakeside-thurrock`, `st-davids-cardiff`,
+  `trafford-centre-manchester`, `westfield-stratford-london`,
+  `liverpool-one-liverpool`, `meadowhall-sheffield`, `westquay-southampton`.
+  There is no bare-name slug in the catalogue, so both destinations were
+  invented. `HANDOVER-2026-05-03.md` §81 independently records `bluewater-kent`
+  and `brent-cross-london` as real ids.
+  Effect of the bug: `seo/generate.mjs` kept emitting `/centre/bluewater-kent/*`
+  and `/centre/westfield-london-shepherds/*` (and listing them in `sitemap.xml`),
+  while Vercel 301'd every request away to a 404 — so two of the largest centres
+  and all their brand pages left the index. Search Console 2026-08-05 showed 18
+  such URLs crawled 24–31 Jul and not indexed. Resolution: `redirects` emptied.
+  **Rule: do not add a `/centre/` redirect without a rename migration in
+  `supabase/migrations/` to point at.** `validateRedirects` in `seo/generate.mjs`
+  already cross-checks both directions against the live centres table each build
+  and warns in the Vercel build log; it stays warn-only on purpose (failing the
+  build keeps the previous deploy, which would still carry the bad redirect —
+  failing fixes nothing and freezes score freshness).
+  Not bugs, deliberately left alone: `/centre/*/nike|lush|cos`-style 404s are the
+  thin-page rule (`hasPage`, commit `32d6b54`) declining to ship a brand with no
+  live sale and no tracked cycle; `/rest/v1/*` is a phantom Googlebot fabricates
+  from inline `fetch()` strings and is already `Disallow`ed in `robots.txt`; the
+  ~1 Aug step up in not-indexed pages is `MIN_TRACKED_BRANDS = 10` (`f8e9847`)
+  correctly dropping sub-10-brand centres.
+
 ## Phase 2/3 record (2026-07-08)
 
 - ADRs written: `docs/architecture/gravity-engine.md` (ADR-001),

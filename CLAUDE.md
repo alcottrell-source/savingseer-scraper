@@ -8,6 +8,8 @@ The app tracks **24 UK centres** (owner's rule: every centre must be a main dest
 
 Centre identity: the UI uses **position codes** (`'C' + (index+1)` into `CENTRE_NAMES`); the DB keys centres by slug id, translated at the persistence boundary by name-matching (`ensureCentreIdMaps`). When adding/removing a centre, keep ALL centre-indexed structures in `index.html` in sync — `CENTRE_NAMES`, `CENTRE_DOMAINS`, `CENTRE_LOCATIONS`, `CENTRE_COORDS`, `CENTRE_HOURS`, every `PRESENCE` row (one column per centre, `test/presence.test.mjs` asserts 24), and the hardcoded `#centre-select` option list — plus a `centres` DB migration. The one-off audit scripts in `scripts/` (fetch-centre-directories etc.) still assume the pre-audit 30-centre index space; re-map their indices before reusing them.
 
+**Centre slug ids are `<name>-<place>` and have NEVER been renamed** — `westquay-southampton`, `bluewater-kent`, `westfield-london-shepherds`, `liverpool-one-liverpool`, `meadowhall-sheffield`, `st-davids-cardiff`, `trafford-centre-manchester`. There is no bare-name slug (`bluewater`, `westfield-london` do not exist). The July 2026 audit deactivated centres; it did not rename any. **Never add a `/centre/` redirect to `vercel.json` without a rename migration in `supabase/migrations/` to point at** — a redirect whose source is a live centre 301s away from pages the SEO build is still generating, de-indexing them (D20, cost: two major centres + all their brand pages, 22 Jul–8 Aug 2026). `validateRedirects` in `seo/generate.mjs` warns in the Vercel build log on both failure directions; the live centre ids can be read off any `analyze-tide-cycles.yml` run log, which prints `name (id)` per centre.
+
 ## Running locally
 ```bash
 npx serve .

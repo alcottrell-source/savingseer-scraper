@@ -6,6 +6,7 @@ import { buildBrandIndex, brandHasNationalPage, primaryCentreSlug } from '../seo
 import { GUIDES, guideOccurrences, calendarRows, nextOccurrence } from '../seo/guides.mjs';
 import { renderGuidePage, renderGuideCalendar } from '../seo/render.mjs';
 import { mondayOf, buildWeekDigest, buildWeeklyPosts } from '../seo/weekly-post.mjs';
+import { readFile } from 'node:fs/promises';
 
 test('nextSaleWindow returns the soonest future window', () => {
   // Early June → next notable window is the summer sale (8 July).
@@ -313,4 +314,23 @@ test('static pages hand off into the app with the centre context intact', () => 
   const brandPage = renderBrandPage({ ...common, brand: { id: 'B001', name: 'Next', slug: 'next' }, sale: null, cycle: null, hours: null, siblings: [] });
   assert.match(hub, /href="https:\/\/tidego\.co\/\?centre=westquay-southampton"/);
   assert.match(brandPage, /href="https:\/\/tidego\.co\/\?centre=westquay-southampton"/);
+});
+
+// D20 regression. Commit 92de9ba added four vercel.json 301s on the false
+// premise that the July 2026 centre audit renamed centre ids. It renamed
+// nothing: `westfield-london-shepherds` and `bluewater-kent` are the live
+// slugs, and the invented destinations (`westfield-london`, `bluewater`) 404.
+// Because a Vercel redirect is evaluated BEFORE the static file is served, the
+// rules 301'd away from pages seo/generate.mjs was still emitting — Google
+// de-indexed two of the largest centres and every one of their brand pages.
+//
+// No centre has ever been renamed, so a /centre/ redirect is never correct
+// without a rename migration in supabase/migrations/ to point at. If you are
+// adding one, add that migration first and relax this test deliberately.
+test('vercel.json ships no /centre/ redirect (D20 — none has ever been legitimate)', async () => {
+  const cfg = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const centreRules = (cfg.redirects || []).filter(r =>
+    /^\/centre\//.test(r.source || '') || /^\/centre\//.test(r.destination || ''));
+  assert.deepEqual(centreRules, [],
+    'a /centre/ redirect whose source is a live centre 301s away from generated pages and de-indexes them — see DECISIONS.md D20');
 });

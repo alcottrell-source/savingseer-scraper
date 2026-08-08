@@ -4,7 +4,7 @@ description: A sale isn't a switch, it's a curve. Shops join one by one on the w
 date: 2026-07-22
 slug: anatomy-of-a-sale-cycle
 tags: [how it works, sale timing]
-relatedCentres: [westquay-southampton, westfield-london]
+relatedCentres: [westquay-southampton, westfield-london-shepherds]
 ---
 
 Most people picture a sale as a switch. One day the signs go up, some weeks later they come down, and in between it's "the sale" — one thing, the same on every day of it.

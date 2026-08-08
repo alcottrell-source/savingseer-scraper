@@ -212,7 +212,7 @@ async function validateRedirects(currentSlugs) {
       console.error(`[seo] WARNING: redirect ${r.source} → ${r.destination} points at a slug that is NOT a current active centre — it will 301 into a 404. Fix the destination in vercel.json.`);
     }
     if (src && currentSlugs.has(src)) {
-      console.error(`[seo] WARNING: redirect source ${r.source} matches a CURRENT active centre — it is shadowing a live page. Remove it from vercel.json.`);
+      console.error(`[seo] WARNING: redirect source ${r.source} matches a CURRENT active centre — Vercel 301s away from pages this build is still generating, so Google de-indexes them (see D20). Remove it from vercel.json.`);
     }
     if (dest || src) checked++;
   }

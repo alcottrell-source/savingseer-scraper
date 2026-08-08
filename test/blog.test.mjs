@@ -35,7 +35,7 @@ test('parseFrontmatter treats a fence-less file as all body', () => {
 test('loadPosts loads the real blog dir newest-first and resolves related centres', async () => {
   const centresBySlug = {
     'westquay-southampton': { name: 'Westquay' },
-    'westfield-london': { name: 'Westfield London' },
+    'westfield-london-shepherds': { name: 'Westfield London' },
   };
   const posts = await loadPosts(BLOG_DIR, { centresBySlug });
   const slugs = posts.map(p => p.slug);
@@ -45,7 +45,7 @@ test('loadPosts loads the real blog dir newest-first and resolves related centre
   const dates = posts.map(p => p.date);
   assert.deepEqual(dates, [...dates].sort().reverse());
   const anatomy = posts.find(p => p.slug === 'anatomy-of-a-sale-cycle');
-  assert.deepEqual(anatomy.relatedCentres.map(c => c.slug), ['westquay-southampton', 'westfield-london']);
+  assert.deepEqual(anatomy.relatedCentres.map(c => c.slug), ['westquay-southampton', 'westfield-london-shepherds']);
 });
 
 test('loadPosts prunes related centres that are not being generated', async () => {

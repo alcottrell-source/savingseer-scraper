@@ -479,13 +479,13 @@
   .tide-vessel-pct-move.is-down { color: #FF9B7A; }
   .tide-vessel-pct-move.is-flat { color: rgba(245,241,235,0.5); font-weight: 500; }
   /* Chart key — a quiet row naming which line is which (only drawn when both
-     the neon "your shops" and sage "whole centre" lines are present). Movement
-     no longer lives here; it's a single clause on the count line. */
+     the neon "your shops" and lime-dotted "whole centre" lines are present).
+     Movement no longer lives here; it's a single clause on the count line. */
   .tide-legend { position: relative; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 22px; margin: 2px 0 10px; }
   .tide-legend-item { display: inline-flex; align-items: center; gap: 9px; }
   .tide-legend-swatch { width: 22px; height: 0; flex: none; border-radius: 2px; }
   .tide-legend-swatch--you { border-top: 3px solid var(--tide-neon); }
-  .tide-legend-swatch--centre { border-top: 2.5px dashed #5E9E7E; opacity: 0.8; }
+  .tide-legend-swatch--centre { border-top: 3.5px dotted #A6E22E; opacity: 0.9; }
   .tide-legend-label { font-family: 'Inter', sans-serif; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(245,241,235,0.5); }
   .tide-saved-line { position: relative; z-index: 6; display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-bottom: 14px; padding: 13px 16px; border-radius: 14px; border: 1px solid rgba(245,241,235,0.10); background: rgba(245,241,235,0.03); font-family: 'Inter', sans-serif; font-size: 14px; line-height: 1.4; color: rgba(245,241,235,0.82); }
   .tide-saved-line.is-hit { border-color: rgba(230,169,75,0.40); background: rgba(230,169,75,0.08); }
@@ -4989,18 +4989,19 @@ function buildTideChartSVG(series, period, tone, endpointPct, personal, opts) {
     line = '<path d="' + d + '" fill="none" stroke="' + NEON + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" filter="url(#tideGlow)"/>';
   }
 
-  // Secondary (whole-centre) line — thin, dashed, glow-less sage, drawn BEHIND
-  // the neon hero (see return order) so it reads as the comparison baseline. Same
-  // x-axis (mapped by date) so it aligns point-for-point with the hero line. One
-  // hue family (both measure % of shops on sale); brightness carries "yours vs
-  // centre". The old blue was the only blue in the app; a neutral grey collided
-  // with the white gridlines — muted sage avoids both.
-  const YOU = '#5E9E7E';
+  // Secondary (whole-centre) line — dotted lime-green, drawn BEHIND the neon
+  // hero (see return order) so it reads as the comparison baseline. Same x-axis
+  // (mapped by date) so it aligns point-for-point with the hero line. One hue
+  // family (both measure % of shops on sale); the dotted stroke + lime tone
+  // carry "yours vs centre" against the solid neon-mint hero line. The old
+  // blue was the only blue in the app; a neutral grey collided with the white
+  // gridlines — an earlier muted sage was too faint to read at a glance.
+  const YOU = '#A6E22E';
   const sPct = (opts && Number.isFinite(+opts.secondaryPct)) ? +opts.secondaryPct : null;
   const winP = (Array.isArray(personal) && personal.length) ? windowTideSeries(personal, period) : [];
   const ptsP = winP.length >= 2 ? winP.map(p => [xForDate(p.date), yFor(p.score)]) : [];
   const youLine = ptsP.length >= 2
-    ? '<path d="' + smoothCurvePath(ptsP) + '" fill="none" stroke="' + YOU + '" stroke-width="1.6" stroke-dasharray="7 5" stroke-linejoin="round" stroke-linecap="round" opacity="0.5"/>'
+    ? '<path d="' + smoothCurvePath(ptsP) + '" fill="none" stroke="' + YOU + '" stroke-width="2.6" stroke-dasharray="1 6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>'
     : '';
 
   // Endpoint dots + value pills. BOTH lines finish at the same right edge, so
@@ -5090,7 +5091,7 @@ function buildTideChartSVG(series, period, tone, endpointPct, personal, opts) {
 // live here as a loud per-line badge; it now lives under each headline % as a
 // weekly figure (tideWeekMoveHTML), so this is back to a plain legend. Rendered
 // ONLY when there are two lines to tell apart (the user follows ≥1 shop here, so the
-// neon "your shops" line sits over the sage dashed "whole centre" line). With a
+// neon "your shops" line sits over the lime-dotted "whole centre" line). With a
 // single line the chart is self-explanatory and no key is drawn. Secondary line
 // visibility matches buildTideChartSVG (≥2 points in the window).
 function buildTideLegendHTML(c, period) {
@@ -5308,8 +5309,8 @@ function renderTideVessel(v) {
     ? _tideDaysBetween(_spanSeries[0].date, _spanSeries[_spanSeries.length - 1].date)
     : 0;
   const PERIODS = histSpanDays >= 80 ? ['7D', '30D', '60D', 'MAX'] : ['7D', '30D', '60D'];
-  let period = (typeof window !== 'undefined' && window._tideChartPeriod) || '30D';
-  if (!PERIODS.includes(period)) period = '30D';  // stored 'MAX' before it's unlocked → 30D
+  let period = (typeof window !== 'undefined' && window._tideChartPeriod) || 'MAX';
+  if (!PERIODS.includes(period)) period = PERIODS[PERIODS.length - 1];  // MAX unlocked → MAX, else the longest available (60D)
   // CONSISTENT line encoding (no toggle): the neon-green hero line is ALWAYS
   // "your shops" and the blue dashed line is ALWAYS "whole centre" — the same
   // colour never means two different things. buildTideChartSVG paints `series`

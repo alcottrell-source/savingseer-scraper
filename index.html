@@ -5308,8 +5308,8 @@ function renderTideVessel(v) {
     ? _tideDaysBetween(_spanSeries[0].date, _spanSeries[_spanSeries.length - 1].date)
     : 0;
   const PERIODS = histSpanDays >= 80 ? ['7D', '30D', '60D', 'MAX'] : ['7D', '30D', '60D'];
-  let period = (typeof window !== 'undefined' && window._tideChartPeriod) || '30D';
-  if (!PERIODS.includes(period)) period = '30D';  // stored 'MAX' before it's unlocked → 30D
+  let period = (typeof window !== 'undefined' && window._tideChartPeriod) || 'MAX';
+  if (!PERIODS.includes(period)) period = PERIODS[PERIODS.length - 1];  // MAX unlocked → MAX, else the longest available (60D)
   // CONSISTENT line encoding (no toggle): the neon-green hero line is ALWAYS
   // "your shops" and the blue dashed line is ALWAYS "whole centre" — the same
   // colour never means two different things. buildTideChartSVG paints `series`

@@ -415,17 +415,14 @@
   .tide-metric-move.is-down { color: #FF9B7A; }
   .tide-metric-move.is-flat { color: rgba(245,241,235,0.5); }
   .tide-metric-divider { position: relative; z-index: 6; height: 1px; background: rgba(245,241,235,0.1); margin: 18px 0; }
-  /* Brand-logo strip under a breadth row — the little shop icons that make up
-     the "N of M on sale" count. White favicon tiles read as app icons on the
-     dark vessel; the "+N" overflow chip carries the row's identity colour
-     (neon = your shops, muted = whole centre). Depth row gets no strip. */
-  .tide-metric-strip { position: relative; z-index: 6; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-  .tide-metric-tile { position: relative; width: 24px; height: 24px; border-radius: 6px; background: #fff; border: 1px solid rgba(245,241,235,0.14); overflow: hidden; display: flex; align-items: center; justify-content: center; flex: none; }
-  .tide-metric-tile-mono { font-family: 'Inter', sans-serif; font-size: 8px; font-weight: 700; color: #4a4a4a; text-transform: uppercase; line-height: 1; }
-  .tide-metric-tile-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 3px; box-sizing: border-box; background: #fff; }
-  .tide-metric-more { font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; margin-left: 2px; line-height: 24px; }
-  .tide-metric-more--you { color: var(--tide-neon); }
-  .tide-metric-more--centre { color: rgba(245,241,235,0.5); }
+  /* Text link under a breadth row — routes to the brand list in #brands-section
+     (the chip-row/logo-tile strip this replaced showed no more than the list
+     already does). Identity colour matches the row (neon = your shops, muted =
+     whole centre). Depth row gets no link. */
+  .tide-metric-link { position: relative; z-index: 6; display: inline-block; margin-top: 8px; font-family: 'Inter', sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; text-decoration: none; }
+  .tide-metric-link:hover { text-decoration: underline; }
+  .tide-metric-link--you { color: var(--tide-neon); }
+  .tide-metric-link--centre { color: rgba(245,241,235,0.5); }
   .tide-vessel-statement2 { position: relative; z-index: 6; font-family: 'Inter', sans-serif; font-size: 17px; font-weight: 400; line-height: 1.4; color: rgba(245,241,235,0.7); margin-bottom: 22px; }
   .tide-vessel-statement2 strong { color: var(--tide-cream); font-weight: 700; }
   .tide-vessel-fact { font-family: 'Inter', sans-serif; font-weight: 500; font-size: 21px; line-height: 1.2; color: var(--tide-cream); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin-bottom: 8px; }
@@ -4873,14 +4870,20 @@ function tideWeekMoveHTML(series, nowScore, nowOnSale, standalone) {
   return '<div class="tide-vessel-pct-move is-' + dir + cls + '">' + body + '</div>';
 }
 
-// "up from 71% last week" — names the PRIOR WEEK'S value (not the delta), for
-// the two-column metric rows. Same ~7-days-ago anchor logic as tideWeekMoveHTML,
-// but the copy reads "up/down from {pastPct}% last week". Returns '' when there
-// isn't ≥3 days of history to honestly call it "last week".
-function tideWeekFromHTML(series, nowScore) {
-  if (!Array.isArray(series) || series.length < 2) return '';
+// Shared ~7-days-ago comparison: finds the series point nearest 7 days before
+// the latest (today) point and returns nowValue - pastValue for the given
+// field ('score' by default; 'onSale' for shop-count deltas). Returns null
+// when there isn't ≥3 days of separation to honestly call it "last week", or
+// when either endpoint is missing. This is the SINGLE SOURCE OF TRUTH for
+// weekly deltas — tideWeekFromHTML's visible "up/down from X% last week"
+// stat AND the hero statement's breadth/depth classification (see
+// SYNC(lib/tide-statement.js) below) both read off this, so the copy can
+// never assert a direction the stat block itself doesn't show.
+function tideWeeklyDelta(series, nowValue, field) {
+  field = field || 'score';
+  if (!Array.isArray(series) || series.length < 2) return null;
   const today = series[series.length - 1];
-  if (!today || !today.date) return '';
+  if (!today || !today.date) return null;
   const target = new Date(new Date(today.date + 'T00:00:00Z').getTime() - 7 * 86400000).toISOString().slice(0, 10);
   let pick = null, best = Infinity;
   for (const p of series) {
@@ -4888,17 +4891,74 @@ function tideWeekFromHTML(series, nowScore) {
     const gap = Math.abs(_tideDaysBetween(p.date, target));
     if (gap < best) { best = gap; pick = p; }
   }
-  if (!pick || _tideDaysBetween(pick.date, today.date) < 3) return '';
+  if (!pick || _tideDaysBetween(pick.date, today.date) < 3) return null;
   const fin = x => x != null && Number.isFinite(+x);
-  const nowSc  = fin(nowScore) ? Math.round(+nowScore) : (fin(today.score) ? Math.round(+today.score) : null);
-  const pastSc = fin(pick.score) ? Math.round(+pick.score) : null;
-  if (nowSc == null || pastSc == null) return '';
+  const nowV  = fin(nowValue) ? Math.round(+nowValue) : (fin(today[field]) ? Math.round(+today[field]) : null);
+  const pastV = fin(pick[field]) ? Math.round(+pick[field]) : null;
+  if (nowV == null || pastV == null) return null;
+  return nowV - pastV;
+}
+
+// "up from 71% last week" — names the PRIOR WEEK'S value (not the delta), for
+// the two-column metric rows. Returns '' when tideWeeklyDelta can't honestly
+// call it "last week" (< 3 days of history back).
+function tideWeekFromHTML(series, nowScore) {
+  const delta = tideWeeklyDelta(series, nowScore, 'score');
+  if (delta == null) return '';
+  const today = series[series.length - 1];
+  const fin = x => x != null && Number.isFinite(+x);
+  const nowSc = fin(nowScore) ? Math.round(+nowScore) : Math.round(+today.score);
+  const pastSc = nowSc - delta;
   let dir, text;
-  if (nowSc > pastSc)      { dir = 'up';   text = '<span class="tide-metric-move-arrow" aria-hidden="true">▲</span> up from ' + pastSc + '% last week'; }
-  else if (nowSc < pastSc) { dir = 'down'; text = '<span class="tide-metric-move-arrow" aria-hidden="true">▼</span> down from ' + pastSc + '% last week'; }
-  else                     { dir = 'flat'; text = 'level with last week'; }
+  if (delta > 0)      { dir = 'up';   text = '<span class="tide-metric-move-arrow" aria-hidden="true">▲</span> up from ' + pastSc + '% last week'; }
+  else if (delta < 0) { dir = 'down'; text = '<span class="tide-metric-move-arrow" aria-hidden="true">▼</span> down from ' + pastSc + '% last week'; }
+  else                 { dir = 'flat'; text = 'level with last week'; }
   return '<div class="tide-metric-move is-' + dir + '">' + text + '</div>';
 }
+
+// SYNC(lib/tide-statement.js) — inlined copy of the hero-statement composer
+// (see that file for the full rationale). Composes the "Based on {basis} —
+// …" explainer from two INDEPENDENT weekly signals — breadth (shop-count
+// delta) and depth (average-discount delta) — instead of the verdict word
+// alone, so the sentence can never assert a depth direction the Average
+// Discount stat disagrees with. The front-end is unbundled and can't import
+// lib/, so this IIFE mirrors the module exactly; test/tide-statement.test.mjs
+// pins this copy against lib/tide-statement.js.
+function tideClassifyBreadth(breadthDelta) {
+  const d = Number(breadthDelta) || 0;
+  if (d >= 1) return 'RISING';
+  if (d <= -1) return 'EASING';
+  return 'FLAT';
+}
+function tideClassifyDepth(depthDelta) {
+  const d = Number(depthDelta) || 0;
+  if (d >= 2) return 'DEEPER';
+  if (d <= -2) return 'SHALLOWER';
+  return 'HOLDING';
+}
+const TIDE_BREADTH_CLAUSE = {
+  RISING: 'building from last week',
+  EASING: 'easing down from the peak',
+  FLAT: 'holding steady',
+};
+const TIDE_DEPTH_CLAUSE = {
+  DEEPER: 'the remaining cuts are going deeper',
+  SHALLOWER: 'the remaining cuts are getting shallower',
+  HOLDING: 'discount depth is unchanged',
+};
+function tideChooseConnector(breadthState, depthState) {
+  if (breadthState === 'FLAT' || depthState === 'HOLDING') return 'though';
+  const samePolarity = (breadthState === 'RISING') === (depthState === 'DEEPER');
+  return samePolarity ? 'and' : 'but';
+}
+function composeCycleStatement(o) {
+  const breadthState = tideClassifyBreadth(o.breadthDelta);
+  const depthState = tideClassifyDepth(o.depthDelta);
+  const connector = tideChooseConnector(breadthState, depthState);
+  const text = TIDE_BREADTH_CLAUSE[breadthState] + ', ' + connector + ' ' + TIDE_DEPTH_CLAUSE[depthState];
+  return { breadthState, depthState, connector, text };
+}
+// END SYNC(lib/tide-statement.js)
 
 // Centre-detail history chart — the line is the hero. Pure-black panel, a bold
 // neon-green curve with glow + gradient fill (the old TIDE neon, restored),
@@ -5218,34 +5278,21 @@ function renderTideVessel(v) {
       + '</div>'
       + '<div class="tide-metric-side">' + count + move + '</div>'
       + '</div>'
-      + (o.strip || '');
+      + (o.link || '');
   };
-  // Brand-logo strip for a breadth row — a little icon per on-sale shop (the
-  // shops behind the "N of M" count), newest-first as passed in. Each tile is
-  // the Google-favicon logo over a lettered monogram fallback (same source as
-  // the brand chips / "Today's tide" strip); onerror drops the img back to the
-  // monogram. Capped at STRIP_MAX with a row-tinted "+N" overflow anchored to
-  // the server on-sale total so tiles + "+N" never claim more than the count.
-  const STRIP_MAX = 6;
-  const stripTile = (name) => {
-    const src = (typeof hotTileLogoSrc === 'function') ? hotTileLogoSrc(name) : '';
-    const mono = (typeof hotTileLabel === 'function') ? hotTileLabel(name) : String(name || '').slice(0, 3);
-    return '<span class="tide-metric-tile" title="' + esc(name) + '">'
-      + '<span class="tide-metric-tile-mono">' + esc(mono) + '</span>'
-      + (src ? '<img class="tide-metric-tile-img" alt="" loading="lazy" src="' + esc(src) + '" onerror="this.remove()">' : '')
-      + '</span>';
+  // Text link for a breadth row — the per-brand detail the logo-chip strip used
+  // to carry lives in the existing #brands-section list, so instead of
+  // duplicating it as icons here we just route there. "your shops" jumps to the
+  // My-shops filter, "whole centre" to All-shops; setTideMode() re-renders the
+  // page synchronously so the scrollIntoView on the next line targets the
+  // freshly-rendered section.
+  const metricLinkHTML = (kind, count, mode, allWord) => {
+    if (!Number.isFinite(+count) || +count <= 0) return '';
+    const text = (allWord ? 'See all ' : 'See which ') + Math.round(+count) + ' &rarr;';
+    return '<a href="#brands-section" class="tide-metric-link tide-metric-link--' + kind + '" '
+      + 'onclick="setTideMode(\'' + mode + '\'); var s=document.getElementById(\'brands-section\'); '
+      + 'if (s) s.scrollIntoView({behavior:\'smooth\',block:\'start\'}); return false;">' + text + '</a>';
   };
-  const metricStrip = (names, kind, total) => {
-    const list = Array.isArray(names) ? names.filter(Boolean) : [];
-    if (!list.length) return '';
-    const shown = list.slice(0, STRIP_MAX);
-    const cap = Number.isFinite(+total) ? +total : list.length;
-    const more = Math.max(0, cap - shown.length);
-    const moreHTML = more > 0
-      ? '<span class="tide-metric-more tide-metric-more--' + kind + '">+' + more + '</span>' : '';
-    return '<div class="tide-metric-strip" aria-hidden="true">' + shown.map(stripTile).join('') + moreHTML + '</div>';
-  };
-  const centreOnSaleNames = Array.isArray(v.onSaleNames) ? v.onSaleNames : [];
   // Depth row — the orthogonal "how good are the discounts" signal (breadth =
   // the rows above). Hidden when no on-sale brand here has a known %. The
   // count slot carries the "N deepened this week" fact (admin-verified %
@@ -5266,14 +5313,14 @@ function renderTideVessel(v) {
   if (hasPersonalHeadline) {
     metricsHTML = metricRow({ kind: 'you', label: 'Your shops', pct: personalPct,
         count: myPresent > 0 ? (myOn + ' of ' + myPresent + ' on sale') : '', series: personalSeries,
-        strip: metricStrip(myOnNames, 'you', myOn) })
+        link: metricLinkHTML('you', myOn, 'mine', false) })
       + '<div class="tide-metric-divider"></div>'
       + metricRow({ kind: 'centre', label: 'Whole centre', pct, count: centreCount, series,
-          strip: metricStrip(centreOnSaleNames, 'centre', v.onSaleCount) })
+          link: metricLinkHTML('centre', v.onSaleCount, 'all', true) })
       + depthRowHTML;
   } else {
     metricsHTML = metricRow({ kind: 'you', label: 'Whole centre', pct, count: centreCount, series,
-        strip: metricStrip(centreOnSaleNames, 'you', v.onSaleCount) })
+        link: metricLinkHTML('you', v.onSaleCount, 'all', true) })
       + depthRowHTML;
   }
 
@@ -5282,26 +5329,26 @@ function renderTideVessel(v) {
     + '<span class="tide-vessel-verdict-word tone-' + tone + '" data-verdict-word="' + verdict.word + '">' + headlineWord + '</span>'
     + '</div>';
 
-  // Statement — "Based on your shops — near the top of this cycle." The basis is
-  // "your shops" when the user follows ≥1 shop here, else "the whole centre";
-  // the cycle-position phrase is derived from the verdict word. When ≥1 brand
-  // deepened its discount this week the phrase gains a deepening clause —
-  // descriptive only (trend vocabulary; recommendation language stays reserved
-  // for the PEAK verdict word).
-  const CYCLE_PHRASE = { PEAK: 'near the top of this cycle', RISING: 'on the way up this cycle',
-    EASING: 'easing down from the peak', OVER: 'near the end of this cycle', QUIET: 'early in this cycle' };
-  const CYCLE_PHRASE_DEEPER = {
-    PEAK: 'near the top of this cycle, with discounts still deepening',
-    RISING: 'on the way up this cycle, and discounts are deepening as it builds',
-    EASING: 'easing down from the peak, but remaining sales are cutting deeper',
-    OVER: 'near the end of this cycle, though late sales are cutting deeper',
-    QUIET: 'early in this cycle, but the first sales are already deepening' };
-  const cyclePhrase = (showDepth && deepened >= 1 && CYCLE_PHRASE_DEEPER[verdict.word])
-    || CYCLE_PHRASE[verdict.word] || '';
+  // Statement — "Based on your shops — easing down from the peak, and the
+  // remaining cuts are getting shallower." Composed from two INDEPENDENT
+  // weekly deltas (never the verdict word, never a per-retailer count):
+  //   breadthDelta = shopsOnSale(now) - shopsOnSale(lastWeek)   — a COUNT
+  //   depthDelta   = avgDiscountPct(now) - avgDiscountPct(lastWeek) — pp
+  // Both come from tideWeeklyDelta over the SAME series that render the
+  // visible stat blocks above (the basis row's count/% and the Average
+  // Discount row), so the sentence can never contradict what the numbers on
+  // screen show — this was the bug (a "N deepened this week" COUNT was
+  // driving the depth clause instead of the actual average-discount
+  // direction). See SYNC(lib/tide-statement.js) above for the clause tables
+  // and connector rule.
   const basisLabel = hasPersonalHeadline ? 'your shops' : 'the whole centre';
-  const statementHTML = cyclePhrase
-    ? '<div class="tide-vessel-statement2">Based on <strong>' + basisLabel + '</strong> &mdash; ' + cyclePhrase + '.</div>'
-    : '';
+  const basisSeries = hasPersonalHeadline ? personalSeries : series;
+  const basisNowOnSale = hasPersonalHeadline ? myOn : v.onSaleCount;
+  const breadthDelta = tideWeeklyDelta(basisSeries, basisNowOnSale, 'onSale');
+  const depthDelta = showDepth ? tideWeeklyDelta(buildDepthSeries(v.history, avgDiscount), avgDiscount, 'score') : null;
+  const cycleStatement = composeCycleStatement({ breadthDelta, depthDelta });
+  const statementHTML = '<div class="tide-vessel-statement2">Based on <strong>' + basisLabel
+    + '</strong> &mdash; ' + cycleStatement.text + '.</div>';
   // MAX only earns its own tab once the centre has ≥80 days of history (else it
   // duplicates the 60D line). Span measured across the real series' date range.
   const _spanSeries = (series && series.length) ? series : [];

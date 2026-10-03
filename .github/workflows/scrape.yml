@@ -1,0 +1,43 @@
+name: Daily Retail Scraper
+
+on:
+  schedule:
+    # 08:30 UTC — runs ~90 min before the 10:00 scorer so candidates
+    # are queued when scoring runs. Admins review & confirm them in the UI.
+    - cron: '30 8 * * *'
+  workflow_dispatch:
+
+jobs:
+  scrape:
+    name: Detect active retail sales
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run retail scraper
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node scraper.js --verbose
+
+      - name: Scraper status
+        if: success()
+        run: echo "✅ Scraper completed successfully. Check candidates in the admin console."
+
+      - name: Scraper warning
+        if: failure()
+        run: |
+          echo "::warning::Retail scraper failed — some retailers may not have been checked."
+          echo "Admins: manually verify any sales found on retailer websites."
